@@ -1430,7 +1430,7 @@ try {
       && (await o.textContent('[data-aide-messages]'))?.includes('déjà comptés (1)'),
       `20.7 : efforts de la semaine : cartes « ${cartes} », boîtage « ${boit} », messages « ${msg} » (le modèle envoyé le lundi 10 à 0 h 30, heure de Paris, compte la semaine suivante ; la campagne à un acheteur ne compte pas)`);
     const rdv = await txt('[data-objectif=rdv] .s-chiffre'), leads = await txt('[data-objectif=leads] .s-chiffre');
-    constat(rdv === '1 sur 3 · 33 %' && leads === '3 sur 3 · 100 %' && (await txt('[data-canal=reseaux] [data-leads]')) === 'Leads 2' && (await txt('[data-canal=cartes] [data-rdv]')) === 'Rdv 1'
+    constat(rdv === '1 sur 3 · 33 %' && leads === '3 sur 3 · 100 %' && (await txt('[data-canal=reseaux] [data-leads]')) === 'Leads 2' && (await txt('[data-canal=cartes] [data-rdv]')) === 'R1 1'
       && (await txt('[data-bonus-canal=site] td:nth-child(2)')) === '2' && (await txt('[data-bonus-canal=autre] td:nth-child(3)')) === '1',
       `20.7 : en tête, hors bonus : « Rendez-vous ${rdv} » et « Leads ${leads} » ; site : 2 leads (deux demandes d'une personne = un ; écartée et inscription ambassadeur non comptées)`);
     constat(await o.textContent('h1').then((t) => t.includes('du 3 au 9 mars')) && await o.isVisible('[data-cette-semaine]') && await o.isVisible('[data-suivante]')
@@ -1495,6 +1495,65 @@ try {
     remettreObjectifs();
   }
   if (process.env.E2E_2007_SEUL) { await bloc2007(); await nav.close(); throw new Error(echecs ? 'E2E_2007_SEUL : échecs' : 'E2E_2007_SEUL : terminé') }
+  // Story 20.9 (ticket 288 d'Anne) : noter des R1 et des R2 sur « Ma semaine ». Un rendez-vous noté avant (etape vide) ou par
+  // « rdv » compte comme un R1 ; l'objectif « Rendez-vous (R1) » ne compte que les R1. Lancé seul avec E2E_2009_SEUL=1.
+  async function bloc2009() {
+    const L = '2025-04-07', D = '2025-04-13';
+    const nettoyer = () => sql(`DELETE FROM resultat WHERE le BETWEEN '${L}' AND '${D}'`);
+    nettoyer();
+    try {
+    const note = (champs) => page('/semaine', champs);
+    let r = await note({ quoi: 'r1', canal: 'cartes', quantite: '2', jour: '2025-04-08' });
+    const r2 = await note({ quoi: 'r2', canal: 'cartes', quantite: '1', jour: '2025-04-09' });
+    await note({ quoi: 'rdv', canal: 'cartes', quantite: '1', jour: '2025-04-09' });
+    await note({ quoi: 'r2', canal: 'autre', quantite: '1', jour: '2025-04-10' });
+    sql(`INSERT INTO resultat (id, type, canal, le, quantite, par, created_at) VALUES ('01KF2009${NUM}${'0'.repeat(12)}', 'rdv', 'boitage', '2025-04-10', 1, 'anne@example.com', '2025-04-10T08:00:00Z')`);
+    const res = sql(`SELECT canal, etape, sum(quantite) AS n FROM resultat WHERE le BETWEEN '${L}' AND '${D}' AND type = 'rdv' GROUP BY canal, etape ORDER BY canal, etape`);
+    constat(r.status === 303 && r.headers.get('location') === `/semaine?s=${L}&m=r1#canal-cartes` && r2.headers.get('location') === `/semaine?s=${L}&m=r2#canal-cartes`
+      && JSON.stringify(res) === JSON.stringify([{ canal: 'autre', etape: 'r2', n: 1 }, { canal: 'boitage', etape: null, n: 1 }, { canal: 'cartes', etape: 'r1', n: 3 }, { canal: 'cartes', etape: 'r2', n: 1 }]),
+      `20.9 : R1 et R2 notés par canal (« rdv » seul = R1), retour « R1 noté » ou « R2 noté » (${JSON.stringify(res)})`);
+    const ctx = await nav.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'cf-access-jwt-assertion': JETON } });
+    const o = await ctx.newPage();
+    const erreursPage = []; o.on('pageerror', (x) => erreursPage.push(x.message));
+    await o.goto(`${E}/semaine?s=${L}`);
+    const txt = async (sel) => (await o.textContent(sel))?.replace(/\s+/g, ' ').trim();
+    const vus = [await txt('[data-objectif=rdv] .s-nom'), await txt('[data-objectif=rdv] .s-chiffre'), await txt('[data-canal=cartes] [data-rdv]'), await txt('[data-canal=cartes] [data-r2]'),
+      await txt('[data-canal=boitage] [data-rdv]'), await txt('[data-bonus-canal=autre] td:nth-child(4)'), await txt('[data-bonus-ligne]')];
+    constat(vus[0] === 'Rendez-vous (R1)' && vus[1].startsWith('4 sur') && vus[2] === 'R1 3' && vus[3] === 'R2 1' && vus[4] === 'R1 1' && vus[5] === '1' && vus[6].includes('1 R2'),
+      `20.9 : l'objectif compte les R1 seulement (4 : 3 cartes, 1 ancien rendez-vous du boîtage) ; R2 à part par canal et en bonus (${JSON.stringify(vus)})`);
+    // Depuis la page : « + Noter », choisir R2, enregistrer.
+    await o.click('[data-canal=reseaux] summary');
+    await o.click('[data-form=reseaux] input[value=r2] + span');
+    const cache = !(await o.isVisible('[data-form=reseaux] input[name=note]')) && !(await o.isVisible('[data-form=reseaux] input[name=type_lead]:not([type=hidden]) + span'));
+    await o.fill('[data-form=reseaux] input[name=quantite]', '1');
+    await o.fill('[data-form=reseaux] input[name=jour]', '2025-04-11');
+    await o.click('[data-form=reseaux] button[type=submit]');
+    await o.waitForURL(/m=r2/);
+    constat(cache && (await txt('[data-canal=reseaux] [data-r2]')) === 'R2 1' && (await txt('[data-message]')) === 'R2 noté.',
+      '20.9 : un R2 des réseaux noté depuis la page (ni précision ni type de lead à remplir), compté tout de suite');
+    await o.click('[data-bonus-canal=autre] button[value=r1]');
+    await o.waitForURL(/m=r1/);
+    await o.click('#notes summary');
+    const detailsNotes = await o.$$eval('[data-notes] tbody tr td:nth-child(5)', (t) => t.map((x) => x.textContent.trim()));
+    constat((await txt('[data-bonus-canal=autre] td:nth-child(3)')) === '1' && detailsNotes.filter((x) => x === 'R2').length === 3 && detailsNotes.filter((x) => x === 'R1').length === 4,
+      `20.9 : « + 1 R1 » sur une ligne hors canaux ; la liste des notes dit R1 ou R2 (${JSON.stringify(detailsNotes)})`);
+    await o.screenshot({ path: path.join(OUT, 'espace-semaine-r1-r2-ordinateur.png'), fullPage: true });
+    await o.setViewportSize({ width: 390, height: 844 });
+    await o.reload();
+    await o.screenshot({ path: path.join(OUT, 'espace-semaine-r1-r2-telephone.png'), fullPage: true });
+    constat(!(await o.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) && erreursPage.length === 0, `20.9 : Ma semaine sur téléphone sans débordement, aucune erreur JavaScript${erreursPage.length ? ` (${erreursPage[0]})` : ''}`);
+    await ctx.close();
+    // L'accès de Claude : R2 dans les totaux ; le chief of staff peut noter un R2.
+    const c = await appeler(`${E}/api/claude/prospection`, { method: 'POST', headers: avecJeton(JETON_C, { 'Content-Type': 'application/json' }), body: JSON.stringify({ quoi: 'r2', canal: 'cartes', jour: '2025-04-12', quantite: 1 }) });
+    r = await appeler(`${E}/api/claude/bilan?p=semaine&s=${L}`, { headers: avecJeton(JETON_C) });
+    const pr = (await r.json().catch(() => ({}))).prospection;
+    const cartesC = pr?.semaine?.canaux?.find((x) => x.canal === 'cartes');
+    const cj = await c.json().catch(() => ({}));
+    constat(c.status === 201 && cj.etape === 'r2' && cartesC?.rdv === 3 && cartesC.r2 === 2 && pr.semaine.total.rdv === 4 && pr.semaine.total.r2 === 3 && pr.semaine.total.r2Bonus === 1 && pr.semaine.total.rdvBonus === 1,
+      `20.9 : le chief of staff note un R2 ; /api/claude/bilan donne R1 et R2 (${JSON.stringify(pr?.semaine?.total)})`);
+    } finally { nettoyer(); }
+  }
+  if (process.env.E2E_2009_SEUL) { await bloc2009(); await nav.close(); throw new Error(echecs ? 'E2E_2009_SEUL : échecs' : 'E2E_2009_SEUL : terminé') }
   // Story 18.24 : tri par règles de la barre « Nouveaux » (sans IA). Un numéro inconnu qui n'a laissé qu'un appel manqué sans
   // message, un appel trop court ou un message vide est rangé dans la ligne repliée « Sans suite » ; il remonte s'il rappelle ;
   // rien n'est effacé et ses gestes restent. Lancé seul avec E2E_1824_SEUL=1.
@@ -4210,6 +4269,7 @@ try {
   await bloc1821();
   await bloc1822();
   await bloc2007();
+  await bloc2009();
   await bloc1824();
   await bloc2008();
   await bloc1830();

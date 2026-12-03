@@ -53,7 +53,7 @@ if (Astro.request.method === 'POST') {
     } else {
       await enregistrerSaisie(env, s, compte);
       jour = s.jour;
-      return retour(s.quoi, `#canal-${s.canal}`);
+      return retour(s.quoi === 'rdv' ? s.etape : s.quoi, `#canal-${s.canal}`);
     }
   }
 }
@@ -68,7 +68,7 @@ const jourParDefaut = enCours || futur ? auj : sem.dimanche;
 const lien = (p: Periode, s?: string) => `/semaine?${p === 'semaine' ? '' : `p=${p}`}${s ? `${p === 'semaine' ? '' : '&'}s=${s}` : ''}`;
 const titre = periode === 'semaine' ? 'Ma semaine' : periode === 'mois' ? 'Mon mois' : 'Mon année';
 const m = Astro.url.searchParams.get('m') ?? '';
-const message = { effort: 'Effort noté.', lead: 'Lead noté.', rdv: 'Rendez-vous noté.', retire: 'Ligne retirée.', deja: 'Cette ligne était déjà retirée.', objectifs: 'Objectifs enregistrés.' }[m] ?? '';
+const message = { effort: 'Effort noté.', lead: 'Lead noté.', r1: 'R1 noté.', r2: 'R2 noté.', retire: 'Ligne retirée.', deja: 'Cette ligne était déjà retirée.', objectifs: 'Objectifs enregistrés.' }[m] ?? '';
 const depart = objectifsDepart();
 // Le formulaire des objectifs règle la semaine, quelle que soit la période affichée.
 const semaine = periode === 'semaine' ? sem.objectifs : await lireObjectifs(env);
@@ -78,7 +78,7 @@ const reglages = await lireReglages(env);
 const parChief = (cle: string) => { const r = reglages.get(cle); return r?.par === PAR_CHIEF ? { le: jourCourt(jourParis(new Date(r.maj_le))), avant: reglages.get(`avant:${cle}`)?.valeur } : null; };
 const val = (k: string, defaut: string) => saisi[k] ?? defaut;
 const tete = [
-  { cle: 'rdv', titre: 'Rendez-vous', fait: sem.total.rdv, vise: sem.objectifs.rdv, def: '', fleche: '9 leads directs sur 10, 1 diagnostic sur 4' },
+  { cle: 'rdv', titre: 'Rendez-vous (R1)', fait: sem.total.rdv, vise: sem.objectifs.rdv, def: '', fleche: '9 leads directs sur 10, 1 diagnostic sur 4' },
   { cle: 'leads', titre: 'Leads', fait: sem.total.leads, vise: sem.objectifs.leads, def: "personnes entrées en contact avec Anne, d'une manière ou d'une autre", fleche: 'selon le taux de chaque canal' },
 ];
 const QUOI = { effort: 'Effort', lead: 'Lead', rdv: 'Rendez-vous', recommandation: 'Recommandation', mandat: 'Mandat' } as const;
@@ -144,7 +144,7 @@ const qui = (par: string | null) => (par ? par.split('@')[0] : '');
               ? <><div class="s-barre" aria-hidden="true"><span style={`width:${p}%`}></span></div><div class="s-pc s-grand">{p} %</div></>
               : <div class="s-def">Pas d'objectif</div>}
             {l.effortAuto > 0 && <div class="s-def" data-auto>dont {l.effortAuto} envoyé(s) depuis l'espace</div>}
-            <div class="s-resultats"><span data-leads>Leads <strong>{l.leads}</strong></span><span data-rdv>Rdv <strong>{l.rdv}</strong></span></div>
+            <div class="s-resultats"><span data-leads>Leads <strong>{l.leads}</strong></span><span data-rdv>R1 <strong>{l.rdv}</strong></span><span data-r2>R2 <strong>{l.r2}</strong></span></div>
             <details class="s-noter" open={ouvrir}>
               <summary><span class="s-ouvrir">+ Noter</span><span class="s-fermer">Fermer</span></summary>
               <form method="post" class="s-form" data-form={l.canal}>
@@ -153,7 +153,8 @@ const qui = (par: string | null) => (par ? par.split('@')[0] : '');
                   <legend class="e-muet">Quoi ?</legend>
                   <label><input type="radio" name="quoi" value="effort" checked={!ouvrir || val('quoi', 'effort') === 'effort'} /><span>{l.saisie}</span></label>
                   <label><input type="radio" name="quoi" value="lead" checked={ouvrir && val('quoi', '') === 'lead'} /><span>Lead</span></label>
-                  <label><input type="radio" name="quoi" value="rdv" checked={ouvrir && val('quoi', '') === 'rdv'} /><span>Rendez-vous</span></label>
+                  <label><input type="radio" name="quoi" value="r1" checked={ouvrir && (val('quoi', '') === 'r1' || val('quoi', '') === 'rdv')} /><span>R1</span></label>
+                  <label><input type="radio" name="quoi" value="r2" checked={ouvrir && val('quoi', '') === 'r2'} /><span>R2</span></label>
                 </fieldset>
                 <label class="e-champ">Combien<input name="quantite" inputmode="numeric" required value={ouvrir ? val('quantite', '') : l.canal === 'boitage' ? '' : '1'} placeholder={l.canal === 'boitage' ? '200' : '1'} autocomplete="off" />{l.canal === 'messages' && <span class="e-muet s-si-effort" data-aide-messages>Sans les modèles envoyés depuis l'espace : ils sont déjà comptés ({l.effortAuto}).</span>}</label>
                 <label class="e-champ">Quel jour<input type="date" name="jour" required value={ouvrir ? val('jour', jourParDefaut) : jourParDefaut} max={auj} /></label>
@@ -171,19 +172,19 @@ const qui = (par: string | null) => (par ? par.split('@')[0] : '');
       })}
     </div>
   </div>
-  <p class="s-bonus" data-bonus-ligne>Bonus, hors objectif : <b>{sem.bonus[0].leads} lead{sem.bonus[0].leads > 1 ? 's' : ''}</b> venu{sem.bonus[0].leads > 1 ? 's' : ''} du site et des portails{sem.bonus[1].leads > 0 && <>, <b>{sem.bonus[1].leads}</b> d'ailleurs</>}{sem.total.rdvBonus > 0 && <> ; <b>{sem.total.rdvBonus} rendez-vous</b></>}. Ils ne comptent pas dans les objectifs.</p>
+  <p class="s-bonus" data-bonus-ligne>Bonus, hors objectif : <b>{sem.bonus[0].leads} lead{sem.bonus[0].leads > 1 ? 's' : ''}</b> venu{sem.bonus[0].leads > 1 ? 's' : ''} du site et des portails{sem.bonus[1].leads > 0 && <>, <b>{sem.bonus[1].leads}</b> d'ailleurs</>}{sem.total.rdvBonus > 0 && <> ; <b>{sem.total.rdvBonus} R1</b></>}{sem.total.r2Bonus > 0 && <> ; <b>{sem.total.r2Bonus} R2</b></>}. Ils ne comptent pas dans les objectifs.</p>
   <p class="e-muet s-note">Objectifs arrondis au-dessus. Taux de départ supposés : ils seront remplacés par ceux mesurés.</p>
 
   <section class="e-carte" data-bonus>
     <h2>Hors canaux</h2>
     <div class="e-table-zone">
       <table class="e-table">
-        <thead><tr><th>D'où</th><th class="n">Leads</th><th class="n">Rendez-vous</th><th><span class="s-cache">Noter</span></th></tr></thead>
+        <thead><tr><th>D'où</th><th class="n">Leads</th><th class="n">R1</th><th class="n">R2</th><th><span class="s-cache">Noter</span></th></tr></thead>
         <tbody>
           {sem.bonus.map((b) => (
             <tr id={`canal-${b.canal}`} data-bonus-canal={b.canal}>
               <td>{b.libelle}{b.canal === 'site' && <div class="e-muet">Leads comptés seuls : une personne par demande reçue.</div>}</td>
-              <td class="n">{b.leads}</td><td class="n">{b.rdv}</td>
+              <td class="n">{b.leads}</td><td class="n">{b.rdv}</td><td class="n">{b.r2}</td>
               <td>
                 <form method="post" class="s-mini" data-form={b.canal}>
                   <input type="hidden" name="canal" value={b.canal} />
@@ -191,7 +192,8 @@ const qui = (par: string | null) => (par ? par.split('@')[0] : '');
                   <input type="hidden" name="jour" value={jourParDefaut} />
                   <input type="hidden" name="type_lead" value="direct" />
                   {b.canal !== 'site' && <button class="e-bouton second" name="quoi" value="lead" type="submit">+ 1 lead</button>}
-                  <button class="e-bouton second" name="quoi" value="rdv" type="submit">+ 1 rendez-vous</button>
+                  <button class="e-bouton second" name="quoi" value="r1" type="submit">+ 1 R1</button>
+                  <button class="e-bouton second" name="quoi" value="r2" type="submit">+ 1 R2</button>
                 </form>
               </td>
             </tr>
@@ -234,7 +236,7 @@ const qui = (par: string | null) => (par ? par.split('@')[0] : '');
       <div class="s-grille">
         {CLES_OBJECTIF.map((cle) => {
           const canal = cle.startsWith('effort:') ? (cle.slice(7) as keyof typeof CANAUX_PROSPECTION) : null;
-          const nom = cle === 'rdv' ? 'Rendez-vous' : cle === 'leads' ? 'Leads' : `${CANAUX_PROSPECTION[canal!].libelle} (${CANAUX_PROSPECTION[canal!].unite})`;
+          const nom = cle === 'rdv' ? 'Rendez-vous (R1)' : cle === 'leads' ? 'Leads' : `${CANAUX_PROSPECTION[canal!].libelle} (${CANAUX_PROSPECTION[canal!].unite})`;
           return <label class="e-champ">{nom}<input name={cle} inputmode="numeric" required value={saisi[cle] ?? String(semaine[cle])} autocomplete="off" /><span class="e-muet">Départ : {nombre(depart[cle])}</span>{(() => { const c = parChief(cle); return c && <span class="e-muet s-chief" data-chief={cle}>Réglé par le chief of staff le {c.le}{c.avant !== undefined && <> (avant : {nombre(c.avant)})</>}</span>; })()}</label>;
         })}
       </div>

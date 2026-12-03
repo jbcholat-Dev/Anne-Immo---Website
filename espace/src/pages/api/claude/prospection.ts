@@ -7,7 +7,7 @@
 //   POST /api/claude/prospection, corps JSON, un geste par appel :
 //     { "quoi": "objectifs", "objectifs": { "rdv": 3, "effort:cartes": 12, … } }  → seulement les clés données ; la valeur
 //        d'avant est gardée et montrée sur la page (« avant : 10 »)
-//     { "quoi": "effort" | "lead" | "rdv", "canal", "jour", "quantite", "ville" (boîtage), "type_lead" (lead) }  → une ligne
+//     { "quoi": "effort" | "lead" | "r1" | "r2" ("rdv" vaut "r1"), "canal", "jour", "quantite", "ville" (boîtage), "type_lead" (lead) }  → une ligne
 //        de plus, mêmes règles que la page ; rien n'est écrasé
 //     { "quoi": "retirer", "genre": "effort" | "resultat", "id" }  → seulement une ligne notée par le chief of staff
 import type { APIRoute } from 'astro';
@@ -62,5 +62,5 @@ export const POST: APIRoute = async ({ request }) => {
   if ('note' in d) return json({ erreur: 'Le champ note n\'est pas ouvert au chief of staff.' }, 400);
   const s = lireSaisieJson(d);
   if (typeof s === 'string') return json({ erreur: s }, 400);
-  return json({ id: await enregistrerSaisie(env, s, PAR_CHIEF), quoi: s.quoi, canal: s.canal, jour: s.jour, quantite: s.quantite }, 201);
+  return json({ id: await enregistrerSaisie(env, s, PAR_CHIEF), quoi: s.quoi, ...(s.quoi === 'rdv' ? { etape: s.etape } : {}), canal: s.canal, jour: s.jour, quantite: s.quantite }, 201);
 };
