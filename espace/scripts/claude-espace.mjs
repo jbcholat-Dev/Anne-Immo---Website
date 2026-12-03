@@ -9,7 +9,7 @@
 //   node scripts/claude-espace.mjs bilan semaine 2026-11-23   (story 20.7 : `prospection`, canaux de « Ma semaine » de cette semaine et de la précédente)
 //   node scripts/claude-espace.mjs semaine 2026-11-23   (story 20.8 : objectifs et lignes notées de « Ma semaine », sans lieu ni précision)
 //   node scripts/claude-espace.mjs objectifs '{"rdv":3,"effort:cartes":12}'   (le chief of staff règle des objectifs ; la valeur d'avant reste visible)
-//   node scripts/claude-espace.mjs noter '{"quoi":"effort","canal":"cartes","jour":"2026-11-24","quantite":4}'   (aussi lead, rdv ; boîtage : "ville")
+//   node scripts/claude-espace.mjs noter '{"quoi":"effort","canal":"cartes","jour":"2026-11-24","quantite":4}'   (aussi lead, r1, r2 ; boîtage : "ville")
 //   node scripts/claude-espace.mjs retirer effort|resultat 01J…   (seulement une ligne notée par le chief of staff)
 //   node scripts/claude-espace.mjs creer '{"nom":"Pub Facebook novembre","canal":"reseaux","debut":"2026-11-01","budget_centimes":15000}'
 //   node scripts/claude-espace.mjs modifier 01J… '{"nom":"Pub Facebook novembre","canal":"reseaux","debut":"2026-11-01","cout_centimes":13240}'

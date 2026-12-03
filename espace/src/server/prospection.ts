@@ -207,7 +207,11 @@ export async function retirerSaisieDe(env: EnvSite, genre: 'effort' | 'resultat'
 export type Saisie =
   | { quoi: 'effort'; canal: CanalProspection; jour: string; quantite: number; note: string | null; ville: string | null }
   | { quoi: 'lead'; canal: CanalResultat; jour: string; quantite: number; type_lead: TypeLead }
-  | { quoi: 'rdv'; canal: CanalResultat; jour: string; quantite: number };
+  | { quoi: 'rdv'; canal: CanalResultat; jour: string; quantite: number; etape: EtapeRdv };
+
+/** Story 20.9 (ticket 288) : R1, le premier rendez-vous ; R2, le second. L'objectif « Rendez-vous » compte les R1. */
+export const ETAPES_RDV = { r1: 'R1 (1er rendez-vous)', r2: 'R2 (2e rendez-vous)' } as const;
+export type EtapeRdv = keyof typeof ETAPES_RDV;
 
 const texte = (f: FormData, k: string, max: number) => { const v = f.get(k); return typeof v === 'string' ? v.trim().slice(0, max) : ''; };
 
@@ -217,7 +221,7 @@ export function lireSaisie(f: FormData): Saisie | string {
   const canal = texte(f, 'canal', 40);
   const jour = texte(f, 'jour', 20);
   const q = texte(f, 'quantite', 10).replace(/\s/g, '');
-  if (quoi !== 'effort' && quoi !== 'lead' && quoi !== 'rdv') return 'Choisissez ce que vous notez : effort, lead ou rendez-vous.';
+  if (quoi !== 'effort' && quoi !== 'lead' && quoi !== 'rdv' && quoi !== 'r1' && quoi !== 'r2') return 'Choisissez ce que vous notez : effort, lead, R1 ou R2.';
   const suivi = dansListe(CANAUX_PROSPECTION, canal);
   if (!suivi && !dansListe(CANAUX_BONUS, canal)) return 'Canal inconnu.';
   if (!jourValide(jour) || jour < PREMIER_JOUR) return 'Date invalide.';
@@ -237,7 +241,8 @@ export function lireSaisie(f: FormData): Saisie | string {
     if (!dansListe(TYPES_LEAD, t)) return 'Type de lead inconnu.';
     return { quoi, canal: canal as CanalResultat, jour, quantite, type_lead: t as TypeLead };
   }
-  return { quoi, canal: canal as CanalResultat, jour, quantite };
+  // « rdv » seul (ancienne page, chief of staff) vaut un R1.
+  return { quoi: 'rdv', canal: canal as CanalResultat, jour, quantite, etape: quoi === 'r2' ? 'r2' : 'r1' };
 }
 
 /** Enregistre une saisie ; un effort de boîtage devient un passage du tableau du boîtage. Renvoie l'identifiant écrit. */
@@ -253,8 +258,8 @@ export async function enregistrerSaisie(env: EnvSite, s: Saisie, par: string): P
     await env.DB.prepare('INSERT INTO prospection_effort (id, canal, jour, quantite, note, par, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)')
       .bind(id, s.canal, s.jour, s.quantite, s.note, par, maintenant).run();
   } else {
-    await env.DB.prepare('INSERT INTO resultat (id, type, canal, type_lead, le, quantite, par, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)')
-      .bind(id, s.quoi, s.canal, s.quoi === 'lead' ? s.type_lead : null, s.jour, s.quantite, par, maintenant).run();
+    await env.DB.prepare('INSERT INTO resultat (id, type, canal, type_lead, etape, le, quantite, par, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
+      .bind(id, s.quoi, s.canal, s.quoi === 'lead' ? s.type_lead : null, s.quoi === 'rdv' ? s.etape : null, s.jour, s.quantite, par, maintenant).run();
   }
   return id;
 }
@@ -278,9 +283,11 @@ export interface LigneCanal {
   /** La part de l'effort comptée seule (modèles envoyés depuis l'espace pour les messages). */
   effortAuto: number;
   leads: number;
+  /** Les R1 (et les rendez-vous notés avant la story 20.9). */
   rdv: number;
+  r2: number;
 }
-export interface LigneBonus { canal: CanalBonus; libelle: string; leads: number; rdv: number }
+export interface LigneBonus { canal: CanalBonus; libelle: string; leads: number; rdv: number; r2: number }
 export interface Note {
   genre: 'effort' | 'resultat' | 'boitage';
   id: string;
@@ -303,8 +310,9 @@ export interface Semaine {
    * `leads` et `rdv` : les canaux suivis seulement, face à l'objectif. Le bonus (site, portails, autre) est à part, dans
    * `leadsBonus` et `rdvBonus` (spec Priestley point 5 : « hors objectif, comptés en bonus » ; revue de code 20.7).
    * `leadsDirects` et `leadsDiagnostic` comptent tous les leads, bonus compris.
+   * `rdv` compte les R1 (l'objectif) ; `r2` et `r2Bonus` les seconds rendez-vous (story 20.9).
    */
-  total: { leads: number; rdv: number; leadsBonus: number; rdvBonus: number; leadsDirects: number; leadsDiagnostic: number };
+  total: { leads: number; rdv: number; r2: number; leadsBonus: number; rdvBonus: number; r2Bonus: number; leadsDirects: number; leadsDiagnostic: number };
   notes: Note[];
 }
 
@@ -361,8 +369,8 @@ export async function lirePeriode(env: EnvSite, periode: Periode, jour: string):
     lireObjectifs(env).then((o) => objectifsDePeriode(o, periode)),
     env.DB.prepare('SELECT id, canal, jour, quantite, note, par FROM prospection_effort WHERE jour BETWEEN ?1 AND ?2 ORDER BY jour DESC, created_at DESC')
       .bind(lundi, dimanche).all<{ id: string; canal: string; jour: string; quantite: number; note: string | null; par: string | null }>(),
-    env.DB.prepare('SELECT id, type, canal, type_lead, le, quantite, par FROM resultat WHERE le BETWEEN ?1 AND ?2 ORDER BY le DESC, created_at DESC')
-      .bind(lundi, dimanche).all<{ id: string; type: Note['quoi']; canal: string; type_lead: TypeLead | null; le: string; quantite: number; par: string | null }>(),
+    env.DB.prepare('SELECT id, type, canal, type_lead, etape, le, quantite, par FROM resultat WHERE le BETWEEN ?1 AND ?2 ORDER BY le DESC, created_at DESC')
+      .bind(lundi, dimanche).all<{ id: string; type: Note['quoi']; canal: string; type_lead: TypeLead | null; etape: string | null; le: string; quantite: number; par: string | null }>(),
     env.DB.prepare('SELECT id, fait_le, coalesce(ville, secteur) AS ville, mots, commentaire FROM passage_boitage WHERE fait_le BETWEEN ?1 AND ?2 ORDER BY fait_le DESC, created_at DESC')
       .bind(lundi, dimanche).all<{ id: string; fait_le: string; ville: string; mots: number | null; commentaire: string | null }>(),
     // Messages ambassadeur : les modèles envoyés (à la main ou groupés) aux seuls ambassadeurs (projet « ambassadeur », inscrits
@@ -382,12 +390,12 @@ export async function lirePeriode(env: EnvSite, periode: Periode, jour: string):
   ]);
 
   const canaux: LigneCanal[] = (Object.entries(CANAUX_PROSPECTION) as [CanalProspection, (typeof CANAUX_PROSPECTION)[CanalProspection]][]).map(([canal, c]) => ({
-    canal, libelle: c.libelle, unite: c.unite, saisie: c.saisie, objectif: objectifs[`effort:${canal}`], effort: 0, effortAuto: 0, leads: 0, rdv: 0,
+    canal, libelle: c.libelle, unite: c.unite, saisie: c.saisie, objectif: objectifs[`effort:${canal}`], effort: 0, effortAuto: 0, leads: 0, rdv: 0, r2: 0,
   }));
   const parCanal = new Map<string, LigneCanal>(canaux.map((l) => [l.canal, l]));
-  const bonus: LigneBonus[] = (Object.entries(CANAUX_BONUS) as [CanalBonus, string][]).map(([canal, libelle]) => ({ canal, libelle, leads: 0, rdv: 0 }));
+  const bonus: LigneBonus[] = (Object.entries(CANAUX_BONUS) as [CanalBonus, string][]).map(([canal, libelle]) => ({ canal, libelle, leads: 0, rdv: 0, r2: 0 }));
   const parBonus = new Map<string, LigneBonus>(bonus.map((l) => [l.canal, l]));
-  const total = { leads: 0, rdv: 0, leadsBonus: 0, rdvBonus: 0, leadsDirects: 0, leadsDiagnostic: 0 };
+  const total = { leads: 0, rdv: 0, r2: 0, leadsBonus: 0, rdvBonus: 0, r2Bonus: 0, leadsDirects: 0, leadsDiagnostic: 0 };
   const notes: Note[] = [];
 
   for (const e of efforts.results) {
@@ -412,8 +420,10 @@ export async function lirePeriode(env: EnvSite, periode: Periode, jour: string):
       l.leads += r.quantite;
       if (enBonus) total.leadsBonus += r.quantite; else total.leads += r.quantite;
       if (r.type_lead === 'diagnostic') total.leadsDiagnostic += r.quantite; else total.leadsDirects += r.quantite;
-    } else if (r.type === 'rdv') { l.rdv += r.quantite; if (enBonus) total.rdvBonus += r.quantite; else total.rdv += r.quantite; }
-    notes.push({ genre: 'resultat', id: r.id, canal: l.canal, jour: r.le, quoi: r.type, quantite: r.quantite, detail: r.type === 'lead' && r.type_lead ? TYPES_LEAD[r.type_lead].split(' (')[0] : null, par: r.par });
+    } else if (r.type === 'rdv' && r.etape === 'r2') { l.r2 += r.quantite; if (enBonus) total.r2Bonus += r.quantite; else total.r2 += r.quantite; }
+    else if (r.type === 'rdv') { l.rdv += r.quantite; if (enBonus) total.rdvBonus += r.quantite; else total.rdv += r.quantite; }
+    const detail = r.type === 'lead' && r.type_lead ? TYPES_LEAD[r.type_lead].split(' (')[0] : r.type === 'rdv' ? (r.etape === 'r2' ? 'R2' : 'R1') : null;
+    notes.push({ genre: 'resultat', id: r.id, canal: l.canal, jour: r.le, quoi: r.type, quantite: r.quantite, detail, par: r.par });
   }
   // Leads du site et des portails : une personne par période (deux demandes du même contact = un lead). Une inscription
   // au programme ambassadeurs n'est pas un lead. Diagnostic et guide : des coordonnées laissées (lead « diagnostic »),
@@ -443,8 +453,8 @@ export async function totauxSemaine(env: EnvSite, lundi: string) {
     dimanche: s.dimanche,
     objectifs: { rdv: s.objectifs.rdv, leads: s.objectifs.leads },
     total: s.total,
-    canaux: s.canaux.map(({ canal, unite, objectif, effort, effortAuto, leads, rdv }) => ({ canal, unite, objectif, effort, effort_auto: effortAuto, leads, rdv })),
-    bonus: s.bonus.map(({ canal, leads, rdv }) => ({ canal, leads, rdv })),
+    canaux: s.canaux.map(({ canal, unite, objectif, effort, effortAuto, leads, rdv, r2 }) => ({ canal, unite, objectif, effort, effort_auto: effortAuto, leads, rdv, r2 })),
+    bonus: s.bonus.map(({ canal, leads, rdv, r2 }) => ({ canal, leads, rdv, r2 })),
   };
 }
 
