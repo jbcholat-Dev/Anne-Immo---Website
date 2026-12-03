@@ -1549,7 +1549,7 @@ try {
     const pr = (await r.json().catch(() => ({}))).prospection;
     const cartesC = pr?.semaine?.canaux?.find((x) => x.canal === 'cartes');
     const cj = await c.json().catch(() => ({}));
-    constat(c.status === 201 && cj.etape === 'r2' && cartesC?.rdv === 3 && cartesC.r2 === 2 && pr.semaine.total.rdv === 4 && pr.semaine.total.r2 === 3 && pr.semaine.total.r2Bonus === 1 && pr.semaine.total.rdvBonus === 1,
+    constat(c.status === 201 && cj.quoi === 'r2' && cartesC?.rdv === 3 && cartesC.r2 === 2 && pr.semaine.total.rdv === 4 && pr.semaine.total.r2 === 3 && pr.semaine.total.r2Bonus === 1 && pr.semaine.total.rdvBonus === 1,
       `20.9 : le chief of staff note un R2 ; /api/claude/bilan donne R1 et R2 (${JSON.stringify(pr?.semaine?.total)})`);
     } finally { nettoyer(); }
   }

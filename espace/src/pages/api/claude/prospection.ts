@@ -62,5 +62,5 @@ export const POST: APIRoute = async ({ request }) => {
   if ('note' in d) return json({ erreur: 'Le champ note n\'est pas ouvert au chief of staff.' }, 400);
   const s = lireSaisieJson(d);
   if (typeof s === 'string') return json({ erreur: s }, 400);
-  return json({ id: await enregistrerSaisie(env, s, PAR_CHIEF), quoi: s.quoi, ...(s.quoi === 'rdv' ? { etape: s.etape } : {}), canal: s.canal, jour: s.jour, quantite: s.quantite }, 201);
+  return json({ id: await enregistrerSaisie(env, s, PAR_CHIEF), quoi: s.quoi === 'rdv' ? s.etape : s.quoi, canal: s.canal, jour: s.jour, quantite: s.quantite }, 201);
 };

@@ -2,7 +2,7 @@
 
 - Epic : 20 (canaux de prospection, pilotage de la semaine d'Anne)
 - Origine : ticket GitHub n° 288 d'Anne, 2026-12-03 : « Je n'arrive pas à renseigner les R1 et R2 réalisés. »
-- Statut : review
+- Statut : review (revue faite, attend la fusion par JB)
 
 ## Objectif
 
@@ -48,3 +48,12 @@ Les R2 sont affichés à part, sans objectif.
 - Fusion par JB ; la migration 0030 part sur la vraie base à la construction de `main`.
 - Hors de cette story, à cadrer avec JB et Anne (deuxième moitié du ticket 288) : objectif annuel moins les semaines de
   congés, plan d'action hebdo qui en découle, curseur de la semaine et du mois, objectifs ajustés les mois de congés.
+
+## Revue de code (2026-12-03, session neuve, PR n° 285, commit 0bb51a3)
+
+Rien de bloquant (migration additive, anciens rendez-vous comptés en R1, aucun autre lecteur de `resultat`, aucune donnée personnelle).
+- Réponse de `/api/claude/prospection` : `quoi` disait « rdv » pour un R1 ou un R2 envoyé : corrigé (commit suivant), elle renvoie « r1 » ou « r2 ».
+- Ancien lien `?m=rdv` sans message de confirmation : corrigé (commit suivant), « R1 noté. ».
+- Colonne « Quoi » de la liste des notes disait « Rendez-vous » : corrigé (commit suivant), elle dit R1 ou R2.
+- Libellé « Rendez-vous (R1) » avec la clé d'objectif `rdv` : écarté : voulu, la clé ne change pas pour ne rien reconstruire.
+Après corrections : `npm run check` 0 erreur, `E2E_2009_SEUL=1` : 6 contrôles 20.9 au vert.

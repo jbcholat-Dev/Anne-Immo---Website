@@ -294,7 +294,7 @@ development_status:
   20-6-bilan: backlog
   20-7-canaux-de-prospection-ma-semaine: done   # 2026-11-24, demande de JB : page « Ma semaine », migration 0026 ; PR n° 269 fusionnée par JB le 2026-11-24
   20-8-chief-of-staff-ecrit-ma-semaine: done   # 2026-11-24, demande de JB : le chief of staff écrit objectifs et efforts dans « Ma semaine » (/api/claude/prospection) ; PR n° 275 fusionnée par JB le 2026-11-24
-  20-9-r1-et-r2-sur-ma-semaine: review   # 2026-12-03, ticket n° 288 d'Anne : choisir R1 ou R2 sur « Ma semaine » ; migration 0030 (une colonne) ; revue de code en session neuve à faire
+  20-9-r1-et-r2-sur-ma-semaine: review   # 2026-12-03, ticket n° 288 d'Anne : choisir R1 ou R2 sur « Ma semaine » ; migration 0030 (une colonne) ; revue de code faite, attend la fusion par JB
   epic-20-retrospective: optional
 
   epic-17: in-progress
